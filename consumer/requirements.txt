@@ -1,0 +1,5 @@
+kafka-python
+opentelemetry-distro
+opentelemetry-exporter-otlp
+opentelemetry-instrumentation
+opentelemetry-instrumentation-logging

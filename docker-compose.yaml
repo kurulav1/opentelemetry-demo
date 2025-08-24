@@ -1,0 +1,80 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+
+  otelcol:
+    image: otel/opentelemetry-collector:latest
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otelcol:/etc/otelcol:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+
+  producer:
+    build: ./producer
+    environment:
+      OTEL_SERVICE_NAME: producer
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=dev
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otelcol:4318/v1/traces
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://otelcol:4318/v1/metrics
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://otelcol:4318/v1/logs
+      OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_METRICS_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: demo-topic
+      STARTUP_RETRIES: "30"
+    depends_on:
+      - kafka
+      - otelcol
+    restart: on-failure
+    ports:
+      - "8081:8080"
+    command: >
+      sh -c "opentelemetry-instrument --traces_exporter otlp --metrics_exporter otlp --logs_exporter otlp
+      uvicorn app:app --host 0.0.0.0 --port 8080"
+
+  consumer:
+    build: ./consumer
+    environment:
+      OTEL_SERVICE_NAME: consumer
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=dev
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otelcol:4318/v1/traces
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://otelcol:4318/v1/metrics
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://otelcol:4318/v1/logs
+      OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_METRICS_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: demo-topic
+      STARTUP_RETRIES: "30"
+    depends_on:
+      - kafka
+      - otelcol
+    restart: on-failure
+    command: >
+      sh -c "opentelemetry-instrument --traces_exporter otlp --metrics_exporter otlp --logs_exporter otlp
+      python app.py"
